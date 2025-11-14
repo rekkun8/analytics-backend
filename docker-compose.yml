@@ -1,0 +1,106 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: analytics_postgres
+    environment:
+      POSTGRES_USER: analytics_user
+      POSTGRES_PASSWORD: analytics_password
+      POSTGRES_DB: analytics_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analytics_user -d analytics_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Queue
+  redis:
+    image: redis:7-alpine
+    container_name: analytics_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Ingestion API Service
+  ingestion:
+    build: .
+    container_name: analytics_ingestion
+    command: npm run ingestion
+    ports:
+      - "3001:3001"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=analytics_user
+      - DB_PASSWORD=analytics_password
+      - DB_NAME=analytics_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - INGESTION_PORT=3001
+      - QUEUE_NAME=analytics_events
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Background Processor Service
+  processor:
+    build: .
+    container_name: analytics_processor
+    command: npm run processor
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=analytics_user
+      - DB_PASSWORD=analytics_password
+      - DB_NAME=analytics_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_NAME=analytics_events
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Reporting API Service
+  reporting:
+    build: .
+    container_name: analytics_reporting
+    command: npm run reporting
+    ports:
+      - "3002:3002"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=analytics_user
+      - DB_PASSWORD=analytics_password
+      - DB_NAME=analytics_db
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REPORTING_PORT=3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
